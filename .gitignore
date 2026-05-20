@@ -1,0 +1,16 @@
+# Python通用
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# RAG项目专用
+faiss_index/
+uploaded_docs/
+*.index
+*.log
