@@ -12,5 +12,6 @@ venv/
 # RAG项目专用
 faiss_index/
 uploaded_docs/
+*.db
 *.index
 *.log

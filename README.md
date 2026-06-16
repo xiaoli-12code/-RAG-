@@ -1,188 +1,172 @@
-# 本地RAG知识库问答系统（Tiny-RAG）
+# 企业级 RAG 知识库问答系统 (Tiny-RAG Enterprise)
 
-完全离线运行的 RAG（检索增强生成）知识库问答系统。上传 PDF/TXT 文档 → 自动构建向量知识库 → 提问 → LLM 基于你的文档生成回答。数据不出本地，无需付费 API。
+完全离线运行的 RAG（检索增强生成）知识库问答系统。**前后端分离架构**：FastAPI 后端 + Streamlit 前端 + SQLite 数据库。上传 PDF/TXT → 向量化 → 智能问答 → 对话持久化 → 一键导出。
 
-## 功能
-
-- 支持 PDF / TXT 文档上传和解析
-- 文档智能分段 + HuggingFace 嵌入向量化 + FAISS 向量检索
-- 通过 Ollama 调用本地大模型（Qwen2.5）生成回答
-- 展示引用来源（可追溯到原文具体片段）
-- 向量库持久化保存（关闭浏览器不丢失）
-- **无需GPU，普通笔记本CPU即可运行**
-
-## 技术栈
-
-| 层级 | 技术 | 说明 |
-|------|------|------|
-| 文档处理 | PyMuPDF + LangChain | PDF文本提取、智能分段 |
-| 向量嵌入 | HuggingFace BGE-Small-Zh | 中文语义向量化（100MB模型） |
-| 向量检索 | FAISS | Facebook开源向量搜索库 |
-| 语言模型 | Ollama + Qwen2.5:0.5B | 本地推理，~400MB显存 |
-| 界面 | Streamlit | Web交互界面 |
-
-## RAG 工作流程
+## 架构一览
 
 ```
-用户上传PDF/TXT
-    ↓
-文档加载（PyMuPDFLoader / TextLoader）
-    ↓
-智能切分（RecursiveCharacterTextSplitter，512字符/块）
-    ↓
-向量化（BGE-Small-Zh → 768维向量）
-    ↓
-存入FAISS索引（持久化到本地）
-    ↓
-用户提问 → 向量检索Top-3相关块
-    ↓
-组装Prompt（上下文 + 问题 + 指令）
-    ↓
-Ollama Qwen2.5生成回答
-    ↓
-返回答案 + 引用来源
-```
-
-## 安装
-
-### 第一步：安装 Ollama
-
-1. 访问 [ollama.com](https://ollama.com) 下载并安装
-2. 安装完成后，Ollama 会在后台自动启动
-3. 打开终端，下载模型：
-
-```bash
-# 下载最小的Qwen模型（推荐，约400MB）
-ollama pull qwen2.5:0.5b
-
-# 或下载更好的版本（约1GB）
-ollama pull qwen2.5:1.5b
-```
-
-4. 验证模型是否安装成功：
-
-```bash
-ollama list
-# 输出中应该能看到 qwen2.5:0.5b
-```
-
-### 第二步：安装 Python 依赖
-
-```bash
-# 进入项目目录
-cd tiny_rag
-
-# 安装依赖（清华镜像）
-pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-```
-
-注意：首次运行时会自动下载嵌入模型 `bge-small-zh`（约100MB），请耐心等待。
-
-## 使用
-
-### 启动系统
-
-```bash
-streamlit run app.py
-```
-
-浏览器会自动打开 http://localhost:8501
-
-### 使用步骤
-
-1. **上传文档**：左侧边栏 → 选择 PDF/TXT 文件 → 点击"构建知识库"
-2. **等待向量化**：系统自动进行文档解析、分段、向量化（100页PDF约需30秒）
-3. **提问**：在底部输入框输入问题 → 回车或点击发送
-4. **查看结果**：系统显示AI回答，可展开查看引用的原文片段
-
-### 修改配置
-
-编辑 `config.py` 文件可以修改：
-
-```python
-EMBEDDING_MODEL_NAME = "BAAI/bge-small-zh"  # 嵌入模型
-LLM_MODEL_NAME = "qwen2.5:0.5b"              # LLM模型
-CHUNK_SIZE = 512                              # 文档块大小
-TOP_K = 3                                     # 检索数量
-```
-
-### 各模块独立运行
-
-```bash
-# 测试文档加载和切分
-python document_loader.py
-
-# 测试向量存储和检索
-python vector_store.py
-
-# 测试RAG链（需Ollama运行中）
-python llm_chain.py
+用户浏览器 (Streamlit:8501) ──HTTP──→ FastAPI 后端 (:8000)
+                                        ├── SQLite 数据库 (对话记录 + 文档管理)
+                                        ├── FAISS 向量库 (语义检索)
+                                        └── Ollama LLM (本地大模型)
 ```
 
 ## 项目结构
 
 ```
 tiny_rag/
-├── app.py               # Streamlit Web界面（主入口）
-├── config.py            # 全局配置文件
-├── document_loader.py   # 文档加载与切分模块
-├── vector_store.py      # FAISS向量存储与检索模块
-├── llm_chain.py         # RAG检索增强生成链 + Ollama管理
-├── requirements.txt     # Python依赖
-├── README.md            # 本文档
-├── faiss_index/         # 向量库持久化存储（自动生成）
-└── uploaded_docs/       # 用户上传文档暂存（自动生成）
+├── backend/                     # 后端服务
+│   ├── main.py                  # FastAPI 入口 + CORS + 生命周期
+│   ├── config.py                # 全局配置（模型、路径、Prompt）
+│   ├── database.py              # SQLAlchemy 引擎 + Session 管理
+│   ├── models.py                # ORM 模型（Document, ChatRecord）
+│   ├── schemas.py               # Pydantic 请求/响应模型
+│   ├── dependencies.py          # FastAPI 依赖注入（单例管理）
+│   ├── routers/
+│   │   ├── documents.py         # 文档上传/列表/删除 API
+│   │   └── chat.py              # 问答/历史/导出/统计 API
+│   └── services/
+│       ├── document_service.py  # 文档管理服务层
+│       └── rag_service.py       # RAG 问答服务层
+├── core/                        # RAG 核心引擎（独立可复用）
+│   ├── document_loader.py       # PDF/TXT 加载 + 智能切分
+│   ├── vector_store.py          # FAISS 向量存储 + 检索
+│   └── llm_chain.py             # Ollama 调用 + Prompt 组装
+├── data/                        # 数据目录
+│   └── test_doc_ai_basics.txt   # 评测用测试文档
+├── frontend.py                  # Streamlit 前端（通过 HTTP 调 API）
+├── evaluate.py                  # 量化评测脚本
+├── requirements.txt
+└── README.md
 ```
 
-## 常见问题
+## 功能
 
-**Q: Ollama 模型下载很慢怎么办？**
-A: 模型托管在 Ollama 官方服务器，国内下载可能较慢。可尝试：
-- 使用代理
-- 或者换用更小的模型：`ollama pull qwen2.5:0.5b`
+| 功能 | 说明 | 对应 API |
+|------|------|----------|
+| 📄 多文档上传 | PDF/TXT 上传 → 自动解析 → 智能切分 → 向量化 | `POST /api/v1/documents/upload` |
+| 📋 文档管理 | 查看/删除已上传文档，联动清理向量索引 | `GET/DELETE /api/v1/documents` |
+| 💬 RAG 问答 | 检索相关段落 → 组装 Prompt → LLM 生成 → 溯源引用 | `POST /api/v1/chat/query` |
+| 📜 对话历史 | 所有问答自动持久化到 SQLite，刷新不丢失 | `GET /api/v1/chat/history` |
+| 📥 导出对话 | 一键导出全部对话为 JSON 文件下载 | `GET /api/v1/chat/history/export` |
+| 📊 量化统计 | 对话次数、响应时间、来源数、活跃度 | `GET /api/v1/chat/stats` |
+| 🔬 自动评测 | 10 道测试题，检索+回答+性能量化对比 | `python evaluate.py` |
 
-**Q: 提示 "Ollama 未运行"？**
-A: 打开 Ollama 桌面应用，或者在终端运行 `ollama serve`。
+## 技术栈
 
-**Q: 没有安装 Ollama 能用吗？**
-A: 系统仍可运行。知识库构建和向量检索完全独立于 Ollama。提问时，系统会展示检索到的原文片段作为"回退模式"回答（而非LLM生成回答）。
+| 层级 | 技术 | 说明 |
+|------|------|------|
+| 后端框架 | FastAPI | 异步 Web 框架，自动生成 API 文档 |
+| 数据库 | SQLite + SQLAlchemy 2.0 | 本地零配置，ORM 操作 |
+| 数据校验 | Pydantic 2.x | 请求/响应自动校验 |
+| 文档处理 | PyMuPDF + LangChain | PDF 文本提取、语义切分 |
+| 向量嵌入 | HuggingFace BGE-Small-Zh | 中文语义向量化（100MB） |
+| 向量检索 | FAISS | Facebook 开源向量搜索库 |
+| 语言模型 | Ollama + Qwen2.5:0.5B | 本地推理（~400MB） |
+| 前端 | Streamlit | Python Web UI |
 
-**Q: 向量化的速度很慢？**
-A: CPU推理确实比GPU慢。100页PDF约需30-60秒。这是正常的，向量化只需做一次，结果会保存到本地。
+## 快速开始
 
-**Q: 如何提高回答质量？**
-A: 三方面优化：
-1. 换更好的LLM模型（如 `qwen2.5:1.5b` 或 `qwen2.5:7b`）
-2. 换更好的嵌入模型（如 `m3e-base`）
-3. 调整 `CHUNK_SIZE` 和 `TOP_K` 参数
+### 第一步：安装 Ollama（可选，但强烈推荐）
 
-## Prompt 模板
-
-```
-你是一个基于文档的知识助手。
-请严格根据以下提供的资料回答问题。
-
-要求：
-1. 如果资料中有明确答案，直接引用并总结。
-2. 如果资料中部分涉及，说明"根据资料"并给出已有信息。
-3. 如果资料中完全没有相关信息，请回答"根据现有资料无法回答此问题"。
-4. 回答简洁、准确，不要编造资料中没有的内容。
-
-【参考资料】
-{检索到的文档块内容}
-
-【用户问题】
-{用户输入的问题}
-
-【回答】
+1. 访问 [ollama.com](https://ollama.com) 下载并安装
+2. 下载模型：
+```bash
+ollama pull qwen2.5:0.5b
 ```
 
-这个模板的设计要点：
-- 明确角色定位
-- 严格约束数据来源（防止幻觉）
-- 定义边缘情况的处理方式
-- 要求简洁准确的回答风格
+### 第二步：安装 Python 依赖
 
-## 简历描述参考
+```bash
+cd tiny_rag
+pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
 
-见项目根目录的 `RESUME_CHATCHAT.md`。
+### 第三步：启动后端
+
+```bash
+# 终端1：启动 FastAPI 后端
+uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+启动后访问：
+- API 文档（Swagger）: http://localhost:8000/docs
+- 健康检查: http://localhost:8000/api/v1/health
+
+### 第四步：启动前端
+
+```bash
+# 终端2：启动 Streamlit 前端
+streamlit run frontend.py
+```
+
+浏览器打开 http://localhost:8501
+
+### 第五步：开始使用
+
+1. 在左侧上传 PDF/TXT 文档 → 点击"构建知识库"
+2. 在底部输入框提问 → 回车发送
+3. 查看 AI 回答 + 可折叠的引用来源
+4. 点击"导出对话"下载完整对话历史
+
+## 量化评测
+
+```bash
+# 确保后端已启动，然后运行评测
+python evaluate.py
+```
+
+评测输出示例：
+```
+📊 汇总报告
+📁 检索质量:
+  平均检索分: 85.00%
+  平均来源相关度: 0.723
+💬 回答质量:
+  平均回答分: 78.33%
+  拒答率: 1/10 (10.0%)
+⏱️ 性能指标:
+  平均响应时间: 3200ms
+📈 RAG 提升效果:
+  RAG 回答分: 78.33%
+  纯LLM回答分: 42.00%
+  绝对提升: 36.33% (36.3 个百分点)
+```
+
+## API 概览
+
+所有接口前缀 `/api/v1`
+
+### 文档管理
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/documents/upload` | 上传 PDF/TXT（multipart/form-data） |
+| GET | `/documents` | 获取文档列表 |
+| GET | `/documents/{id}` | 获取文档详情 |
+| DELETE | `/documents/{id}` | 删除文档及向量索引 |
+
+### 对话问答
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/chat/query` | RAG 问答 |
+| GET | `/chat/history` | 对话历史（分页） |
+| DELETE | `/chat/history` | 清空对话历史 |
+| GET | `/chat/history/export` | 导出对话为 JSON 下载 |
+| GET | `/chat/stats` | 量化统计指标 |
+
+### 系统
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/health` | 健康检查 |
+
+## 配置说明
+
+编辑 `backend/config.py`：
+
+```python
+EMBEDDING_MODEL_NAME = "BAAI/bge-small-zh"  # 嵌入模型
+LLM_MODEL_NAME = "qwen2.5:0.5b"              # LLM模型
+CHUNK_SIZE = 512                              # 文档块大小(字符)
+TOP_K = 3                                     # 检索数量
+OLLAMA_BASE_URL = "http://localhost:11434"    # Ollama地址
+```
